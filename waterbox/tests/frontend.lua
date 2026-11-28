@@ -33,53 +33,60 @@ for line in io.lines(os.getenv("MINIHAWK_JOB")) do
 end
 meta.path = job.meta
 
-if emu.getsystemid() ~= "S3AIR" then finish("ERROR", "wrong system id: " .. tostring(emu.getsystemid())) end
+local function body()
+	if emu.getcorename() ~= "sonic3air" then finish("ERROR", "wrong core: " .. tostring(emu.getcorename())) end
 
-pcall(function() client.speedmode(6400) end)
-pcall(function() client.invisibleemulation(true) end)
+	pcall(function() client.speedmode(6400) end)
+	pcall(function() client.invisibleemulation(true) end)
 
--- to the frame count asked for, whichever frame the project opened at (a
--- project run pauses at the end of its movie, so one frame more never comes)
-local frames = tonumber(job.frames) or 100
-while emu.framecount() < frames do
-	emu.frameadvance()
+	-- to the frame count asked for, whichever frame the project opened at (a
+	-- project run pauses at the end of its movie, so one frame more never comes)
+	local frames = tonumber(job.frames) or 100
+	while emu.framecount() < frames do
+		emu.frameadvance()
+	end
+	meta.frames = emu.framecount()
+	meta.lag = emu.lagcount()
+
+	local function dump(domain, file)
+		memory.usememorydomain(domain)
+		local size = memory.getcurrentmemorydomainsize()
+		local bytes = memory.read_bytes_as_array(0, size, domain)
+		local chunks = {}
+		for i = 1, #bytes do chunks[i] = string.char(bytes[i]) end
+		writeAll(job.out .. "/" .. file, table.concat(chunks))
+		return bytes
+	end
+	local ram = dump("68K RAM", "ram.bin")
+	dump("Game State", "gamestate.bin")
+
+	if job.save == "1" then
+		local ok, err = pcall(function() movie.save() end)
+		meta.saved = ok and "1" or tostring(err)
+	end
+
+	if game ~= nil and game.list ~= nil then
+		local ok, err = pcall(function()
+			meta.game_list = #game.list()
+			meta.game_lives = game.get("Game.Lives")
+			meta.game_lives_byte = ram[0xFE12 + 1]  -- Game.Lives is the byte at 0xFE12 of the 68K RAM
+			meta.game_x = game.get("Player 1.X")
+			meta.game_x_bytes = ram[0xB010 + 1] * 256 + ram[0xB010 + 2]  -- big-endian, as on the console
+			meta.game_set = tostring(game.set("Game.Lives", 9))
+			meta.game_lives_after_set = game.get("Game.Lives")
+			meta.game_unknown = tostring(game.get("No Such Property"))
+			meta.game_time_ms = game.get("Time.IGT Ms")
+			meta.game_time_set = tostring(game.set("Time.IGT Ms", 5))
+		end)
+		if not ok then meta.game_error = tostring(err) end
+	else
+		meta.game_list = "absent"
+	end
+
+	finish("OK", "")
 end
-meta.frames = emu.framecount()
-meta.lag = emu.lagcount()
 
-local function dump(domain, file)
-	memory.usememorydomain(domain)
-	local size = memory.getcurrentmemorydomainsize()
-	local bytes = memory.read_bytes_as_array(0, size, domain)
-	local chunks = {}
-	for i = 1, #bytes do chunks[i] = string.char(bytes[i]) end
-	writeAll(job.out .. "/" .. file, table.concat(chunks))
-	return bytes
+local ok, err = xpcall(body, debug.traceback)
+if not ok then
+	finish("ERROR", (tostring(err):gsub("%s*\n%s*", " | ")))
 end
-local ram = dump("68K RAM", "ram.bin")
-dump("Game State", "gamestate.bin")
-
-if job.save == "1" then
-	local ok, err = pcall(function() movie.save() end)
-	meta.saved = ok and "1" or tostring(err)
-end
-
-if game ~= nil and game.list ~= nil then
-	local ok, err = pcall(function()
-		meta.game_list = #game.list()
-		meta.game_lives = game.get("Game.Lives")
-		meta.game_lives_byte = ram[0xFE12 + 1]  -- Game.Lives is the byte at 0xFE12 of the 68K RAM
-		meta.game_x = game.get("Player 1.X")
-		meta.game_x_bytes = ram[0xB010 + 1] * 256 + ram[0xB010 + 2]  -- big-endian, as on the console
-		meta.game_set = tostring(game.set("Game.Lives", 9))
-		meta.game_lives_after_set = game.get("Game.Lives")
-		meta.game_unknown = tostring(game.get("No Such Property"))
-		meta.game_time_ms = game.get("Time.IGT Ms")
-		meta.game_time_set = tostring(game.set("Time.IGT Ms", 5))
-	end)
-	if not ok then meta.game_error = tostring(err) end
-else
-	meta.game_list = "absent"
-end
-
-finish("OK", "")
