@@ -309,3 +309,26 @@ three come from the RSDK cores' frontend tests.
   says so.
 - x86_64 only: Chimera's owner decided on 2026-11-07 that game cores get no
   aarch64 package, so the workflow builds and publishes x86_64 alone.
+
+## 2026-12-11: the picture handed out is in no state (Chimera's turbo states check)
+
+Chimera's Turbo seek runs frames without drawing them
+(`SetRenderingEnabled(0)`) and stores states on the way. The engine draws
+every frame either way; only the copy of the window into the picture handed
+out (`read_screen`) is skipped. That picture and its size were in the
+driver's `g`, memory a state holds, so a state stored on such a frame held
+the last picture copied before the seek, while one stored on the same frame
+played normally held that frame's picture. The game was the same, but the
+states were not the same bytes, and TAStudio's state history check reported
+them as bad. Every frame drawn copies the whole picture again and nothing
+reads it back, so the picture and its size are now `g_video`, `g_video_w` and
+`g_video_h`, all `ECL_INVISIBLE`. A state at frame 2000 of the route went
+from 31,708,284 to 31,704,188 bytes.
+
+The owner decided that every core's test script runs Chimera's check for
+this (user-decided, 2026-12-10): `run-frontend.sh`'s `engine:turbo-states`
+plays the route's project and compares the states at frames 400, 1200 and
+2000 stored drawn and not drawn (`chimera-run --check-turbo-states`, about
+16 seconds for its 4 runs). It needs the ROM, so CI skips it with the rest
+of the game's tests. Before the change it named `g`; with only `g_video` put
+back into the state, broken on purpose, it failed and named `g_video`.

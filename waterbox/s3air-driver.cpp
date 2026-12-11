@@ -107,12 +107,17 @@ namespace
 		void *audio_user = nullptr;
 		int16_t audio[S3_AUDIO_SAMPLES * 2];
 		int audio_frames = 0;
-
-		uint32_t video[S3_VIDEO_WIDTH * S3_VIDEO_HEIGHT];
-		int video_w = S3_VIDEO_WIDTH, video_h = S3_VIDEO_HEIGHT;
 	};
 
 	Driver g;
+
+	/* The picture handed out and its size are in no savestate: a Turbo seek
+	 * runs steps without reading the picture, and a state stored on the way
+	 * must be the same bytes as one stored after the same steps read. The
+	 * engine draws every step either way; every step read copies the whole
+	 * picture again and nothing reads it back, so it is only output. */
+	ECL_INVISIBLE uint32_t g_video[S3_VIDEO_WIDTH * S3_VIDEO_HEIGHT];
+	ECL_INVISIBLE int g_video_w = S3_VIDEO_WIDTH, g_video_h = S3_VIDEO_HEIGHT;
 
 	/* the window surface upstream's software drawer presents: the game's
 	 * screen and the menus over it */
@@ -122,8 +127,8 @@ namespace
 		SDL_Surface *s = SDL_GetWindowSurface(&g.main->getSDLWindow());
 		if (!s || !s->pixels) return;
 		const int w = std::min(s->w, S3_VIDEO_WIDTH), h = std::min(s->h, S3_VIDEO_HEIGHT);
-		g.video_w = w;
-		g.video_h = h;
+		g_video_w = w;
+		g_video_h = h;
 		const SDL_PixelFormat *f = s->format;
 		for (int y = 0; y < h; ++y)
 		{
@@ -133,7 +138,7 @@ namespace
 				uint32_t px;
 				memcpy(&px, row + (size_t)x * 4, 4);
 				const uint32_t r = (px & f->Rmask) >> f->Rshift, gg = (px & f->Gmask) >> f->Gshift, b = (px & f->Bmask) >> f->Bshift;
-				g.video[y * S3_VIDEO_WIDTH + x] = 0xFF000000u | (r << 16) | (gg << 8) | b;
+				g_video[y * S3_VIDEO_WIDTH + x] = 0xFF000000u | (r << 16) | (gg << 8) | b;
 			}
 		}
 	}
@@ -193,7 +198,7 @@ extern "C" {
 
 int s3drv_init(char *err, int errsize)
 {
-	for (uint32_t &px : g.video) px = 0xFF000000u;
+	for (uint32_t &px : g_video) px = 0xFF000000u;
 	s3drv_read_clock_start();
 	if (!s3files_load(err, errsize)) return 0;
 
@@ -285,9 +290,9 @@ void s3drv_frame(int render)
 
 const uint32_t *s3drv_video(int *w, int *h)
 {
-	*w = g.video_w;
-	*h = g.video_h;
-	return g.video;
+	*w = g_video_w;
+	*h = g_video_h;
+	return g_video;
 }
 
 const int16_t *s3drv_audio(int *samples)

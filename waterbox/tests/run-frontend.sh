@@ -176,6 +176,16 @@ PY
 	else
 		report "engine:replay" FAIL "again $(cmp -s "$work/m1.ram.bin" "$work/m2.ram.bin" && echo same || echo differs); rerecord $(cmp -s "$work/m1.ram.bin" "$work/m3.ram.bin" && echo same || echo differs) $(meta "$work/m3.meta" detail); state $(cmp -s "$work/m1.ram.bin" "$work/m5.ram.bin" && echo same || echo differs) $(meta "$work/m5.meta" detail)"
 	fi
+
+	# a Turbo seek runs frames without drawing them and stores states on the
+	# way: each must be the same bytes as a state stored after the same frames
+	# drawn (the picture handed out is in no state)
+	runproj movie turbo --check-turbo-states 400,1200,2000
+	if [ $? -eq 0 ] && [ "$(grep -c ': the same' "$work/turbo.log")" = 3 ]; then
+		report "engine:turbo-states" PASS "states stored at frames 400, 1200 and 2000 of the route are the same bytes drawn or not"
+	else
+		report "engine:turbo-states" FAIL "$(grep '^turbo-states ' "$work/turbo.log" | grep -v ': the same' | head -4 | tr '\n' ' ')(build/frontend/turbo.log)"
+	fi
 fi
 
 # ---------------------------------------------------------------- Chimera itself
